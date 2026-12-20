@@ -45,6 +45,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from email.utils import formataddr, parseaddr
 from pathlib import Path
 
 # The product name and site come from the environment, not from this file,
@@ -54,6 +55,11 @@ from pathlib import Path
 # Locally they come from .env; in CI from the NOTIFY_* secrets, which GitHub
 # also masks wherever a log prints them.
 PRODUCT = os.environ.get("NOTIFY_PRODUCT", "").strip() or "site"
+# A KA_HOST run alerts under that host's own brand (hosts/<KA_HOST>.json site_name); a second host's runs mailed
+# under the first host's name until 12-20. The public CI copy has no hosts/ folder, so it keeps the secret's name.
+_HOST_CFG = Path(__file__).resolve().parents[2] / "hosts" / f"{os.environ.get('KA_HOST', '')}.json"
+if os.environ.get("KA_HOST") and _HOST_CFG.is_file():
+    PRODUCT = json.loads(_HOST_CFG.read_text()).get("site_name") or PRODUCT
 _SITE = os.environ.get("NOTIFY_SITE", "").strip()
 UA = f"site-watch/1 (+{_SITE})" if _SITE else "site-watch/1"
 # Every mail that was accepted is appended here, one subject per line. The
@@ -99,6 +105,9 @@ def _mail(subject: str, text: str) -> bool:
     key = os.environ.get("RESEND_API_KEY", "").strip()
     to = os.environ.get("ALERT_EMAIL", "").strip()
     sender = os.environ.get("EMAIL_FROM", "").strip()
+    # the owner, 12-20: the inbox list must name the site, so the display name is "<site> alerts"; the address stays.
+    if sender:
+        sender = formataddr((f"{PRODUCT} alerts", parseaddr(sender)[1]))
     missing = [n for n, v in (("RESEND_API_KEY", key), ("ALERT_EMAIL", to),
                               ("EMAIL_FROM", sender)) if not v]
     if missing:
@@ -164,7 +173,9 @@ def _record(message: str, context: dict | None, level: str, check: str) -> None:
 # first place. In CI this file is carried between runs by actions/cache; it is
 # deliberately NOT kept in R2, because the outage that most needs suppressing
 # is R2 being down, and a store that shares fate with the fault is no store.
-STATE = Path(os.environ.get("ALERT_STATE", "logs/alert-state.json"))
+# Per host like the brand: one shared file let one host's --resolved close another host's finding of the same check (12-20).
+_STATE_DIR = json.loads(_HOST_CFG.read_text()).get("state_dir", "logs") if os.environ.get("KA_HOST") and _HOST_CFG.is_file() else "logs"
+STATE = Path(os.environ.get("ALERT_STATE", f"{_STATE_DIR}/alert-state.json"))
 # A standing problem is said again this often, so it is never forgotten.
 ESCALATE_DAYS = 7
 
@@ -181,7 +192,9 @@ def _load() -> dict:
 def _save(state: dict) -> None:
     try:
         STATE.parent.mkdir(parents=True, exist_ok=True)
-        STATE.write_text(json.dumps(state, indent=1, sort_keys=True))
+        tmp = STATE.with_suffix(".tmp")   # a full disk must not leave an empty file that re-mails every held finding
+        tmp.write_text(json.dumps(state, indent=1, sort_keys=True))
+        tmp.replace(STATE)
     except OSError as ex:
         print(f"  notify: could not record alert state ({type(ex).__name__}); "
               f"this finding will mail again next run", file=sys.stderr)

@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      test_mail:
+        description: "Send one test alert to check the sender and subject show the site name"
+        type: boolean
+        default: false
 
 jobs:
   health:
@@ -33,6 +38,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Test alert mail (manual runs with test_mail only)
+        if: ${{ inputs.test_mail }}
+        run: python notify.py --every --check self-test "CI mail path self-test, nothing is wrong"
 
       # Says in one sentence which secret is missing. A missing secret prints
       # as nothing in a step's inputs, and a sibling project spent nine days

@@ -105,7 +105,7 @@ def _mail(subject: str, text: str) -> bool:
     key = os.environ.get("RESEND_API_KEY", "").strip()
     to = os.environ.get("ALERT_EMAIL", "").strip()
     sender = os.environ.get("EMAIL_FROM", "").strip()
-    # the owner, 12-20: the inbox list must name the site, so the display name is "<site> alerts"; the address stays.
+    # The owner, 12-20: the inbox list must name the site, so the display name is "<site> alerts"; the address stays.
     if sender:
         sender = formataddr((f"{PRODUCT} alerts", parseaddr(sender)[1]))
     missing = [n for n, v in (("RESEND_API_KEY", key), ("ALERT_EMAIL", to),
